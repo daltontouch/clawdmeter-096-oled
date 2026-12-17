@@ -344,8 +344,10 @@ void loop() {
             if (!idle_consume_wake_press()) {
                 // On splash: cycle animations. On the usage view: cycle
                 // screen brightness (single non-splash view, no more screens).
-                if (ui_get_current_screen() == SCREEN_SPLASH) splash_next();
-                else                                          brightness_cycle();
+                // Touchless boards use PWR to flip between the two instead.
+                if (board_caps().pwr_toggles_splash)               ui_toggle_splash();
+                else if (ui_get_current_screen() == SCREEN_SPLASH) splash_next();
+                else                                               brightness_cycle();
             }
         }
 

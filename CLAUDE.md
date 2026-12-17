@@ -6,15 +6,18 @@ selected via PlatformIO's `build_src_filter`. Adding a board means dropping in
 a new folder + a new `[env:...]` block — `main.cpp`, `ui.cpp`, and `splash.cpp`
 never see board-specific code. See [`docs/porting/adding-a-board.md`](docs/porting/adding-a-board.md).
 
-Seven ports today (two SoC families, five panel sizes):
+Nine ports today (two SoC families, seven panel sizes):
 
 - `boards/waveshare_amoled_216/` — original Waveshare ESP32-S3-Touch-AMOLED-2.16 (CO5300, 480×480 square, CST9220 touch, IMU rotation). Build env: `waveshare_amoled_216`.
 - `boards/waveshare_amoled_18/` — Waveshare ESP32-S3-Touch-AMOLED-1.8 (368×448 portrait, XCA9554 IO expander). Build env: `waveshare_amoled_18`. **Two panel revisions are auto-detected at boot** (`board_rev()` in `board_init.cpp`, enum in `board_rev.h`): original = SH8601 display + FT3168 touch (0x38); later = CO5300 display + CST816 touch (0x15). One binary drives both.
 - `boards/waveshare_amoled_216_c6/` — Waveshare ESP32-C6-Touch-AMOLED-2.16 (SH8601, 480×480, CST9217 touch). Build env: `waveshare_amoled_216_c6`. ESP32-C6 SoC: single-core RISC-V, **no PSRAM**, BLE 5 only.
 - `boards/waveshare_amoled_18_c6/` — Waveshare ESP32-C6-Touch-AMOLED-1.8 (368×448 portrait, SH8601, FT3168 touch, TCA9554 expander). Build env: `waveshare_amoled_18_c6`. Same panel as the S3 1.8 but on the C6 SoC. All subsystems (display, touch, BOOT + PWR buttons, battery, BLE) verified on hardware.
 - `boards/waveshare_amoled_206/` — Waveshare ESP32-S3-Touch-AMOLED-2.06 (CO5300, 410×502 watch form factor, FT3168 touch, no IO expander, 32 MB flash, PCF85063 RTC, ES8311 codec). Build env: `waveshare_amoled_206`. Display, touch, battery, IMU init, and BLE verified on hardware; the ES8311 chime path is not wired up (`sound.cpp` no-ops).
+- `boards/waveshare_amoled_164/` — Waveshare ESP32-S3-Touch-AMOLED-1.64 v2 (CO5300, 280×456 narrow portrait, FT3168 touch). Build env: `waveshare_amoled_164`. **Narrowest LVGL panel** — `compute_layout()` has a width < 320 override on top of the compact breakpoint. No PMU (battery = ADC divider on GPIO 4), no IO expander, no codec. BOOT = PWR role (hold-to-pair); Space/PTT needs an external button on GPIO 1. Boots and renders on hardware; panel edge alignment and touch mapping not yet eyeballed.
 - `boards/waveshare_lcd_154/` — Waveshare ESP32-S3-Touch-LCD-1.54 (ST7789, 240×240 square, CST816T touch @ 0x15). Build env: `waveshare_lcd_154`. **The first non-AMOLED port**: a plain 4-wire SPI TFT, not QSPI, and the panel has no brightness command — backlight is LEDC PWM on `LCD_BL`. **No PMU**: battery is an ADC divider on GPIO1 and `BAT_EN` (GPIO2) is a power-hold line that must be driven HIGH early in `board_init()` or the board browns out on battery. Three buttons (BOOT + GPIO5 + a PWR-role GPIO4); ES8311 chime wired up; QMI8658 populated but unused (fixed orientation, no rotation).
 - `boards/waveshare_lcd_4/` — Waveshare ESP32-S3-Touch-LCD-4 (ST7701 RGB parallel, 480×480 square, GT911 touch). Build env: `waveshare_lcd_4`. **RGB-panel port**: Arduino_ESP32RGBPanel + bounce buffers (tearing fix). IO expander @ 0x24 (TCA9554 / CH32V003) must init before `gfx->begin()` or the panel stays dark; backlight is expander pin 2 (on/off only). No AXP2101 / IMU; KEY/PWR is hardware RST. Single BOOT button (GPIO 0 → Space/PTT).
+
+- `boards/heltec_lora32_v3/` — Heltec WiFi LoRa 32 (V3) (ESP32-S3FN8, **no PSRAM**, built-in 0.96" **128×64 mono SSD1306** OLED on I2C). Build env: `heltec_lora32_v3`. **The only port that doesn't use the shared LVGL UI**: the env drops `ui.cpp` + `splash.cpp` via `build_src_filter` and `oled_ui.cpp` in the board folder implements `ui.h` + the `splash_*` calls with SSD1306Wire (ThingPulse — same API as Heltec's `HT_SSD1306Wire`). LVGL still runs, but its flush is a no-op. Official Clawd animations are thresholded to 1-bit and integer-scaled. Verified on a V3.2 board (display, PRG button, BLE); battery ADC still disabled.
 
 Plus one non-hardware target: `boards/sim/` — **native desktop simulator** (SDL2 window, 480×480, `platform = native`). Build env: `sim`. See "Desktop simulator" below.
 
@@ -65,12 +68,28 @@ ESP32-C6 sibling of the S3 1.8: same 368×448 SH8601 panel + FocalTech touch, di
 - Buttons: GPIO 0 (BOOT → Space/voice-mode), AXP PKEY (PWR → cycle screens; hold-to-pair). **No third button**.
 - Flash: 32 MB. Uses `default_32MB.csv` partition table.
 
+### AMOLED-1.64 — `waveshare_amoled_164`
+- Display: **CO5300** AMOLED via QSPI (CS=46, SCLK=10, SDIO0..3=11..14, RST=21 direct GPIO). 280×456 portrait, **`col_offset1 = 20`** (vendor flush adds 0x14 to x). Waveshare's demo calls it "SH8601" but its init sequence (`C4 80`, `63 FF`) is the CO5300's — stock `Arduino_CO5300` init.
+- Touch: **FT3168** @ 0x38 on I2C (SDA=47, SCL=48, INT=18). **TP_RESET is strapped to LCD_RESET** (R35 0R) — one pulse in `board_init()` resets both. Same inline FocalTech reader; axes unswapped.
+- No PMU: ETA6098 charger, STAT → LED only. Battery = 200k/100k divider on **GPIO 4** (×3). Charging unknown; VBUS reported only when no battery is detected.
+- QMI8658 @ 0x6B populated but left uninitialized (fixed orientation). TF card on SPI (38–41), unused. No codec/speaker.
+- Buttons: **BOOT (GPIO 0)** is the only onboard user button (the other key is RESET) and takes the **PWR role** in `power.cpp`: short press = next animation (splash) / brightness (usage), hold ~3 s then release = re-pair. Tap the panel to toggle splash ↔ usage. **Optional external button on GPIO 1 → GND** (header P1 pin 1, internal pull-up) is PRIMARY (HID Space/PTT, `input.cpp`). Not a shared BOOT role on purpose: PTT holds land in the 3–6 s pairing window and would wipe bonds.
+- ESP32-S3R8 (8 MB OPI PSRAM) + 16 MB flash → `qio_opi` + `default_16MB.csv`.
+
 ### LCD-4 — `waveshare_lcd_4`
 - Display: **ST7701** 480×480 RGB parallel (DE=40, VSYNC=39, HSYNC=38, PCLK=41, R0-4=46/3/8/18/17, G0-5=14/13/12/11/10/9, B0-4=5/45/48/47/21); ST7701 init via SW SPI (CS=42, SCK=2, MOSI=1).
 - Touch: **GT911** via I2C (SDA=15, SCL=7), polled (wiki INT=GPIO 16 unused). Probe 0x5D then 0x14.
 - IO expander: **addr 0x24** (fallback 0x20) on the same I2C bus — must init before `gfx->begin()` (output 0xFF, config 0x3A). Backlight is expander pin 2.
 - No PMU / IMU. Buttons: GPIO 0 only (BOOT → Space/PTT). KEY/PWR is EN/RST (hardware reset). GPIO 18 is display R3.
 - RGB tearing fix: pass `bounce_buffer_size_px = LCD_WIDTH * 10` to `Arduino_ESP32RGBPanel`. Do not call `rgbpanel->getFrameBuffer()` after `gfx->begin()`.
+
+### Heltec LoRa32 V3 — `heltec_lora32_v3`
+- Display: **SSD1306** 128×64 mono OLED, I2C @ 0x3C (SDA=17, SCL=18, **RST=21** pulsed by hand in `board_init()` because the ThingPulse driver doesn't do it). Powered from **Vext (GPIO 36, active LOW)**, which must be driven LOW before init or the panel stays dark. Brightness 0 → `displayOff()` (static OLED content burns in); otherwise → `setBrightness()`.
+- Variant clash: `pins_arduino.h` declares `Vext`, `LED`, `SDA_OLED`, … as `static const`, so `board.h` uses different names (`VEXT_CTRL`, `STATUS_LED`, `OLED_SDA`). Never `#define` the variant's names.
+- USB goes through a **CP2102** UART bridge, so `Serial` is UART0. **Do not set `ARDUINO_USB_CDC_ON_BOOT`.**
+- Buttons: **PRG (GPIO 0)** is the only user button (RST is hardware reset) and it takes the **PWR role** in `power.cpp`: a short press toggles splash ↔ usage (`BoardCaps.pwr_toggles_splash`), and hold ~3 s then release re-pairs. **Optional external button on GPIO 7 → GND** (internal pull-up, active LOW) is the PRIMARY role (HID Space/PTT, `input.cpp`); unwired, it just never reports held. No SECONDARY button.
+- Battery: the GPIO 1 divider is gated by ADC_Ctrl (GPIO 37), whose polarity differs between V3 and V3.2 boards, so `has_battery = false` until it's verified. No touch, IMU, PMU or speaker.
+- Building on Windows: run `pio` from **PowerShell**, not Git Bash. pioarduino's IDF tooling refuses MSys/Mingw.
 
 ## Architecture
 
@@ -89,8 +108,10 @@ firmware/src/
     waveshare_amoled_216_c6/— C6: SH8601 + CST9217 + AXP PKEY, no PSRAM
     waveshare_amoled_18_c6/ — C6: SH8601 + FT3168 + AXP PKEY + TCA9554 (gates power), no PSRAM
     waveshare_amoled_206/   — CO5300 + FT3168 + AXP PKEY, no IO expander, 32 MB, no rotation
+    waveshare_amoled_164/   — CO5300 280x456 + FT3168, ADC battery (no PMU), BOOT = PWR role, no rotation
     waveshare_lcd_154/      — ST7789 SPI TFT + CST816T + ADC battery (no PMU), PWM backlight
     waveshare_lcd_4/         — ST7701 RGB parallel + GT911 + expander backlight, no PMU/IMU
+    heltec_lora32_v3/       — SSD1306 128x64 mono OLED; own text UI (oled_ui.cpp) replaces ui.cpp/splash.cpp
     sim/                    — native desktop simulator: SDL2 + Arduino shims + scenario playback
     template/               — copy this to bootstrap a new port
   main.cpp                  — setup() + loop(): HAL calls only, zero #ifdef BOARD_*
@@ -119,8 +140,10 @@ pio run -d firmware -e waveshare_amoled_18                                      
 pio run -d firmware -e waveshare_amoled_216_c6                                  # build 2.16 (C6)
 pio run -d firmware -e waveshare_amoled_18_c6                                   # build 1.8 (C6)
 pio run -d firmware -e waveshare_amoled_206                                     # build 2.06 (S3, watch)
+pio run -d firmware -e waveshare_amoled_164                                     # build 1.64 (S3, 280x456 AMOLED)
 pio run -d firmware -e waveshare_lcd_154                                        # build 1.54 (S3, SPI TFT)
 pio run -d firmware -e waveshare_lcd_4                                           # build LCD-4 (S3, RGB TFT)
+pio run -d firmware -e heltec_lora32_v3                                          # build Heltec LoRa32 V3 (S3, 128x64 OLED)
 pio run -d firmware -e waveshare_amoled_18 -t upload --upload-port /dev/cu.usbmodem101   # flash 1.8 on macOS
 pio run -d firmware -e waveshare_amoled_216 -t upload --upload-port /dev/ttyACM0         # flash 2.16 on Linux
 # C6 boards: same native USB-JTAG flashing; flag a chip mismatch ("This chip is ESP32-C6,

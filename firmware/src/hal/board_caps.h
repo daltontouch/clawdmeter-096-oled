@@ -18,6 +18,12 @@ struct BoardCaps {
     bool    has_rotation;    // IMU-driven CPU rotation in the flush callback
     bool    has_battery;     // AXP2101 battery measurement is meaningful
     bool    has_imu;         // QMI8658 (or compatible) is populated
+
+    // PWR short press toggles splash <-> usage instead of cycling animations
+    // (on splash) / brightness (on usage). For boards with no touch panel,
+    // where PWR is the only way off the splash. Defaults to false when a
+    // board's caps.cpp leaves it out.
+    bool    pwr_toggles_splash;
 };
 
 const BoardCaps& board_caps(void);

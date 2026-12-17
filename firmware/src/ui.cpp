@@ -175,6 +175,32 @@ static void compute_layout(const BoardCaps& c) {
         L.bt_credit_2_font = &font_styrene_12;
     }
 
+    if (c.width < 320 && c.height >= 300) {
+        // Narrow portrait — tuned for 280x456 (AMOLED-1.64). The compact
+        // breakpoint's 56px title, 28px pills and 32px status line overflow a
+        // 280px width, so shrink everything horizontal while keeping the
+        // big percentage readout, and switch to the 40px/24px corner assets.
+        L.margin = 14;
+        L.title_font   = &font_tiempos_34;
+        L.ent_pct_font = &font_tiempos_34;
+        L.pill_font    = &font_styrene_16;
+        L.reset_font   = &font_styrene_20;
+        L.pace_font    = &font_styrene_14;
+        L.anim_font    = &font_mono_18;
+        L.pill_pad_x = 10;
+        L.pill_pad_y = 4;
+        L.panel_pad_x = 14;
+        L.bar_h = 16;
+        L.small_icons = true;
+        L.title_nudge = 8;
+        L.batt_y = L.title_y + 6;
+        L.batt_w = ICON_BATTERY_SMALL_W;
+        L.bt_status_font   = &font_styrene_24;
+        L.bt_device_font   = &font_styrene_16;
+        L.bt_credit_1_font = &font_styrene_14;
+        L.bt_credit_2_font = &font_styrene_12;
+    }
+
     L.content_w = L.scr_w - 2 * L.margin;
 }
 

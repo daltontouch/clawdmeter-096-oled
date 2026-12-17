@@ -32,8 +32,10 @@ Boards supported out of the box:
 - [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm?&aff_id=149786)
 - [Waveshare ESP32-C6-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-c6-touch-amoled-1.8.htm?&aff_id=149786)
 - [Waveshare ESP32-S3-Touch-AMOLED-2.06](https://www.waveshare.com/esp32-s3-touch-amoled-2.06.htm?&aff_id=149786)
+- [Waveshare ESP32-S3-Touch-AMOLED-1.64](https://www.waveshare.com/esp32-s3-touch-amoled-1.64.htm) (280×456; build env `waveshare_amoled_164`; BOOT is the only onboard user button and acts as the PWR button: hold 3 s and release to pair. For Space/push-to-talk, wire an optional button from GPIO 1 to GND)
 - [Waveshare ESP32-S3-Touch-LCD-1.54](https://www.waveshare.com/esp32-s3-lcd-1.54.htm?sku=33869&aff_id=149786)
 - [Waveshare ESP32-S3-Touch-LCD-4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm)
+- [Heltec WiFi LoRa 32 (V3)](https://heltec.org/project/wifi-lora-32-v3/) with its built-in 0.96" 128×64 OLED. Uses a compact monochrome UI; see [Heltec WiFi LoRa 32 (V3)](#heltec-wifi-lora-32-v3) below.
 
 > Please check if a pull request exists for your alternative hardware port before opening a new one, providing QA feedback and testing on the same hardware is more valuable than duplicate pull requests.
 
@@ -191,6 +193,68 @@ reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v Clawdmeter /f
 | `Connection failed`                    | Toggle Windows Bluetooth off/on in Settings.             |
 | `Warning: running under Linux/WSL`     | Run from a native PowerShell window, not a WSL shell.    |
 
+## Heltec WiFi LoRa 32 (V3)
+
+The Heltec V3 is a different kind of board from the Waveshare ones: a 0.96" 128×64 monochrome OLED, no touchscreen, and a single user button. It runs its own compact UI:
+
+- **Usage screen:** "Current" and "Weekly" percentages, each with its reset countdown and a progress bar. The bottom line shows the clock (if the daemon sends one) and the status words.
+- **Splash:** the official Clawd animations, converted to black and white.
+- **Not connected:** pairing instructions. **Connected but no recent data:** sleepy Clawd on his cloud.
+
+The daemon, pairing, and BLE protocol are the same as for every other board. Install the daemon using your OS's section above.
+
+> **Status:** verified on a V3.2 board. The display is flipped 180° in software (`oled.flipScreenVertically()` in `display_hal_begin()`) to match an upside-down mounting; if your enclosure mounts it right-side up, remove that line in `firmware/src/boards/heltec_lora32_v3/display.cpp` and reflash.
+
+### Toolchain requirement
+
+The pinned build platform (pioarduino 55.03.38) needs **PlatformIO Core 6.1.19 or newer**. Check with `pio --version`. If it's older, upgrade the Python environment PlatformIO uses with this platform's core fork:
+
+```bash
+python -m pip install -U "https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip"
+```
+
+On macOS with Homebrew, `brew upgrade platformio` is enough. On Windows, if you installed PlatformIO through VS Code, upgrade the copy in `%USERPROFILE%\.platformio\penv` instead (`%USERPROFILE%\.platformio\penv\Scripts\python.exe -m pip install -U ...`).
+
+### Flash the firmware
+
+The V3 connects over a **CP2102 USB-to-UART bridge**, not the ESP32-S3's native USB. Its serial port therefore gets a different name from the Waveshare boards' port, so pass it explicitly. On Windows, install the [Silicon Labs CP210x driver](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers) if no COM port appears.
+
+**Windows** (use PowerShell or cmd, **not Git Bash**; the ESP-IDF tooling refuses to run under MSYS/MinGW):
+
+```powershell
+pio run -d firmware -e heltec_lora32_v3 -t upload --upload-port COM5   # use your device's COM port
+```
+
+**Linux:**
+
+```bash
+./flash.sh heltec_lora32_v3 /dev/ttyUSB0
+```
+
+**macOS:**
+
+```bash
+./flash-mac.sh heltec_lora32_v3 /dev/cu.usbserial-0001   # check `ls /dev/cu.*` for the exact name
+```
+
+If the upload can't connect, hold **PRG**, tap **RST**, release **PRG**, then retry. This puts the board into bootloader mode.
+
+After flashing, the serial monitor (`pio device monitor -b 115200`) should print `Dashboard ready (Heltec LoRa32 V3, 128x64)`.
+
+### Pair and use
+
+Pair "Clawdmeter" exactly as described in your OS's section above. The board has only one usable button, **PRG**, which works differently from the Waveshare boards:
+
+| Action                  | Result                                              |
+| ----------------------- | --------------------------------------------------- |
+| Short press             | Switch between the Clawd splash and the usage screen |
+| Hold ~3 s, then release | Pairing mode: clears the saved bond and re-advertises |
+| **RST**                 | Hardware reset (reboots the board)                  |
+
+**Optional voice push-to-talk button:** wire a momentary push button between **GPIO 7** and **GND** (no resistor needed; the firmware enables the internal pull-up). Hold it to send Space, the same as the left button on the Waveshare boards. On a 4-leg tactile switch, use two diagonally opposite legs.
+
+On this board there is no Shift+Tab key, no brightness cycling, and no battery indicator.
+
 ## How it works
 
 <img src="assets/readme/magnifier.gif" width="150" align="right" alt="">
@@ -212,6 +276,8 @@ The board has three side buttons. Left and right send HID keys; the middle (PWR)
 | **Left**         | GPIO 0       | Hold to send Space (Claude Code voice-mode push-to-talk)     |
 | **Middle** (PWR) | AXP2101 PKEY | On splash: cycle animations. Hold 3s + release: pairing mode |
 | **Right**        | GPIO 18      | Press to send Shift+Tab (Claude Code mode toggle)            |
+
+Boards with fewer buttons drop the missing roles. The Heltec V3's single PRG button works differently; see [its section](#heltec-wifi-lora-32-v3).
 
 Space and Shift+Tab go out as standard BLE HID keyboard reports, so they trigger in whatever window has focus on the paired host — not just Claude Code.
 
