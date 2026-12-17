@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import httpx
@@ -367,7 +368,13 @@ async def acquire_target():
     # — which always fails for a bonded device that has stopped advertising, the very
     # case we are handling. A BLEDevice sets _device_info directly, so WinRT connects
     # via from_bluetooth_address_with_bluetooth_address_type_async and skips the scan.
-    return BLEDevice(address, DEVICE_NAME, None)
+    # Newer bleak reads `details.adv.bluetooth_address` (older: `details.bluetooth_address`)
+    # to fill _device_info, so details can't be None — hand it the integer address in
+    # both shapes.
+    addr_int = int(address.replace(":", ""), 16)
+    adv = types.SimpleNamespace(bluetooth_address=addr_int)
+    details = types.SimpleNamespace(adv=adv, scan=None, bluetooth_address=addr_int)
+    return BLEDevice(address, DEVICE_NAME, details)
 
 
 class Session:
